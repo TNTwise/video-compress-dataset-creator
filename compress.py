@@ -103,17 +103,55 @@ class VideoCompressionDataset:
     
     def extract_and_scale_segment(self, video_path: Path, output_path: Path,
                                   start_time: float, duration: float = None) -> bool:
-        """Extract and scale segment to exact target resolution."""
+        """Extract and scale segment to exact target resolution using random cropping."""
         if duration is None:
             duration = self.segment_duration
             
         print(f"Extracting segment from {video_path.name} at {start_time:.2f}s (duration: {duration:.2f}s)...")
         
+        # First, get video dimensions to calculate crop parameters
+        probe_cmd = [
+            'ffprobe', '-v', 'error', '-select_streams', 'v:0',
+            '-show_entries', 'stream=width,height',
+            '-of', 'json', str(video_path)
+        ]
+        
+        try:
+            probe_result = subprocess.run(probe_cmd, capture_output=True, text=True, check=True)
+            video_info = json.loads(probe_result.stdout)
+            orig_width = int(video_info['streams'][0]['width'])
+            orig_height = int(video_info['streams'][0]['height'])
+        except (subprocess.CalledProcessError, KeyError, json.JSONDecodeError) as e:
+            print(f"Error getting video dimensions: {e}")
+            return False
+        
+        target_width, target_height = self.target_resolution
+        
+        # Calculate scale to cover target resolution (not fit inside)
+        scale_w = target_width / orig_width
+        scale_h = target_height / orig_height
+        scale_factor = max(scale_w, scale_h)  # Use max to ensure coverage
+        
+        scaled_width = int(orig_width * scale_factor)
+        scaled_height = int(orig_height * scale_factor)
+        
+        # Calculate maximum crop offsets
+        max_crop_x = max(0, scaled_width - target_width)
+        max_crop_y = max(0, scaled_height - target_height)
+        
+        # Generate random crop offsets
+        crop_x = random.randint(0, max_crop_x) if max_crop_x > 0 else 0
+        crop_y = random.randint(0, max_crop_y) if max_crop_y > 0 else 0
+        
+        print(f"  Original: {orig_width}x{orig_height}, Scaled: {scaled_width}x{scaled_height}, Crop offset: ({crop_x}, {crop_y})")
+        
+        # Build filter: scale to cover, then crop randomly
+        vf = f'scale={scaled_width}:{scaled_height},crop={target_width}:{target_height}:{crop_x}:{crop_y}'
+        
         cmd = [
             'ffmpeg', '-ss', str(start_time), '-i', str(video_path),
             '-t', str(duration),
-            '-vf', f'scale={self.target_resolution[0]}:{self.target_resolution[1]}:force_original_aspect_ratio=decrease,'
-                   f'pad={self.target_resolution[0]}:{self.target_resolution[1]}:(ow-iw)/2:(oh-ih)/2',
+            '-vf', vf,
             '-r', str(self.fps),  # Force exact FPS
             '-c:v', 'libx264', '-crf', '0', '-preset', 'ultrafast',
             '-an', '-y', str(output_path)
