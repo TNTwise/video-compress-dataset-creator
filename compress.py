@@ -14,25 +14,27 @@ class VideoCompressionDataset:
     """
     
     # CRF ranges for different encoders (min, max, default)
+    # Ranges are calibrated to produce similar compression ratios across codecs
+    # More efficient codecs use higher CRF values for equivalent quality
     ENCODER_CONFIGS = {
         'h264': {
             'codec': 'libx264',
-            'crf_range': (23, 38, 30),
+            'crf_range': (23, 38, 30),  # Baseline: mild (23) to heavy (38) compression
             'preset': 'medium'
         },
         'h265': {
             'codec': 'libx265',
-            'crf_range': (20, 32, 24),
+            'crf_range': (28, 43, 35),  # H.265 is ~50% more efficient, +5 CRF for similar quality
             'preset': 'medium'
         },
         'av1': {
             'codec': 'libsvtav1',
-            'crf_range': (25, 40, 30),
+            'crf_range': (33, 48, 40),  # AV1 most efficient, +10 CRF for similar quality to H.264
             'preset': '6'
         },
         'vp9': {
             'codec': 'libvpx-vp9',
-            'crf_range': (20, 35, 25),
+            'crf_range': (28, 43, 35),  # VP9 efficiency similar to H.265, +5 CRF
             'preset': 'good'
         }
     }
